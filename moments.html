@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="src/styles/tailwind.css">
 <link rel="stylesheet" href="src/styles/app.css">
 <link rel="stylesheet" href="assets/css/new-features.css?v=20261124cb">
-<link rel="stylesheet" href="assets/css/system.css?v=20261126n">
+<link rel="stylesheet" href="assets/css/system.css?v=20261226blog2">
 <script src="src/js/runtime-config.js"></script>
 <script type="module" src="src/js/supabase.js"></script>
 <style>
@@ -111,7 +111,7 @@ import {momentCard,hydrateMomentFeed} from "./src/js/moment-card.js?v=20261226c"
     const feed=document.getElementById("feed"),msg=document.getElementById("msg");
     const {data:{session}}=await supabase.auth.getSession();
     const newBtn=document.getElementById("new");
-    let suggestedPlaces=[];
+    let suggestedPlaces=[],customPlacesAvailable=null;
     const placeInput=document.getElementById("place");
     const placeLabel=p=>[p.name,p.country].filter(Boolean).join(", ");
     async function loadPlaces(){
@@ -140,6 +140,7 @@ import {momentCard,hydrateMomentFeed} from "./src/js/moment-card.js?v=20261226c"
       const normalized=name.toLocaleLowerCase();
       const matches=suggestedPlaces.filter(p=>placeLabel(p).toLocaleLowerCase()===normalized||p.name.toLocaleLowerCase()===normalized);
       const place=matches.length===1?matches[0]:null;
+      if(!place&&customPlacesAvailable===false){cm.textContent="Custom places need the database update. Choose an existing place for now.";return;}
       button.disabled=true;cm.textContent="Uploading…";
       try{
         const ext=(file.name.split(".").pop()||"bin").toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,5);
@@ -164,6 +165,7 @@ import {momentCard,hydrateMomentFeed} from "./src/js/moment-card.js?v=20261226c"
       .order("created_at",{ascending:false}).limit(40);
     let {data:rows,error}=await selectMoments(true);
     const missingPlaceColumn=e=>e&&(["42703","PGRST204"].includes(e.code)||String(e.message||"").includes("place_name"));
+    customPlacesAvailable=!missingPlaceColumn(error);
     if(missingPlaceColumn(error)){const legacy=await selectMoments(false);rows=legacy.data;error=legacy.error;}
     if(error){feed.innerHTML="";msg.textContent=error.message;return}
     if(!rows||!rows.length){feed.innerHTML="";msg.textContent="No moments yet. Be the first to share one.";return}
