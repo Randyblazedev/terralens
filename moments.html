@@ -86,7 +86,9 @@
 </section>
 <div id="composer" class="tl-card p-5 mt-6 hidden">
       <div class="grid gap-3">
-        <label class="text-sm">Place <select id="place" class="tl-input"><option value="">Choose a place</option></select></label>
+        <label class="text-sm">Place name <input id="place" class="tl-input" list="place-options" maxlength="160" placeholder="Type a place name" autocomplete="off" required></label>
+        <datalist id="place-options"></datalist>
+        <p class="text-xs text-white/45">Choose a suggested place or type a new name.</p>
         <label class="text-sm">Photo or short video <input id="file" type="file" accept="image/*,video/mp4,video/webm,video/quicktime" class="tl-input"></label>
         <p class="text-xs text-white/45">Photos and clips up to 50 MB. Everyone can post — Pro comes later.</p>
         <label class="text-sm">Caption <textarea id="caption" maxlength="600" class="tl-input !min-h-20"></textarea></label>
@@ -100,7 +102,7 @@
   <script type="module">
 import {supabase} from "./src/js/supabase.js";
 import {initNav,escapeHtml,backFab,imgSize} from "./src/js/app.js?v=20261125fix";
-import {momentCard,hydrateMomentFeed} from "./src/js/moment-card.js?v=20261126a";
+import {momentCard,hydrateMomentFeed} from "./src/js/moment-card.js?v=20261226b";
 (async()=>{
 
 
@@ -109,34 +111,60 @@ import {momentCard,hydrateMomentFeed} from "./src/js/moment-card.js?v=20261126a"
     const feed=document.getElementById("feed"),msg=document.getElementById("msg");
     const {data:{session}}=await supabase.auth.getSession();
     const newBtn=document.getElementById("new");
+    let suggestedPlaces=[];
+    const placeInput=document.getElementById("place");
+    const placeLabel=p=>[p.name,p.country].filter(Boolean).join(", ");
+    async function loadPlaces(){
+      const preset=new URLSearchParams(location.search).get("place")||"";
+      const {data}=await supabase.from("places").select("id,name,country").eq("status","published").order("name").limit(200);
+      suggestedPlaces=data||[];
+      if(preset&&!suggestedPlaces.some(p=>p.id===preset)){
+        const result=await supabase.from("places").select("id,name,country").eq("id",preset).maybeSingle();
+        if(result.data)suggestedPlaces.push(result.data);
+      }
+      const list=document.getElementById("place-options");list.replaceChildren();
+      suggestedPlaces.forEach(p=>{const option=document.createElement("option");option.value=placeLabel(p);list.appendChild(option);});
+      const chosen=suggestedPlaces.find(p=>p.id===preset);if(chosen&&!placeInput.value)placeInput.value=placeLabel(chosen);
+    }
     if(!session){if(newBtn)newBtn.onclick=()=>location.href="login.html?next=moments.html";}
     else if(newBtn)newBtn.onclick=()=>{
-      const c=document.getElementById("composer");c.classList.toggle("hidden");
-      if(!c.classList.contains("hidden")){
-        supabase.from("places").select("id,name,country").eq("status","published").order("name").limit(200).then(({data})=>{
-          const sel=document.getElementById("place"),preset=new URLSearchParams(location.search).get("place")||"";
-          sel.innerHTML='<option value="">Choose a place</option>'+(data||[]).map(p=>`<option value="${p.id}" ${p.id===preset?'selected':''}>${escapeHtml(p.name)}${p.country?', '+escapeHtml(p.country):''}</option>`).join("");
-        });
-      }
+      const composer=document.getElementById("composer");composer.classList.toggle("hidden");
+      if(!composer.classList.contains("hidden"))loadPlaces().catch(()=>{});
     };
     document.getElementById("publish").onclick=async()=>{
-      const cm=document.getElementById("composermsg"),place=document.getElementById("place").value,file=document.getElementById("file").files[0];
-      if(!place||!file){cm.textContent="Choose a place and a photo or short video.";return}
-      if(!session){cm.textContent="Sign in to post.";return}
-      cm.textContent="Uploading…";
-      const ext=(file.name.split(".").pop()||"bin").toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,5);
-      const path=session.user.id+"/"+Date.now()+"."+ext;
-      const up=await supabase.storage.from("place-images").upload(path,file,{contentType:file.type,upsert:false});
-      if(up.error){cm.textContent=up.error.message;return}
-      const url=supabase.storage.from("place-images").getPublicUrl(path).data.publicUrl;
-      const kind=file.type.startsWith("video/")?"video":"photo";
-      const {error}=await supabase.from("moments").insert({user_id:session.user.id,place_id:place,kind,media_url:url,caption:document.getElementById("caption").value.trim()});
-      cm.textContent=error?error.message:"Moment posted.";
-      if(!error)location.reload();
+      const cm=document.getElementById("composermsg"),button=document.getElementById("publish");
+      const name=placeInput.value.trim(),file=document.getElementById("file").files[0];
+      if(!name||!file){cm.textContent="Enter a place name and choose a photo or video.";return;}
+      if(!session){cm.textContent="Sign in to post.";return;}
+      if(file.size>50*1024*1024){cm.textContent="Choose a file under 50 MB.";return;}
+      const normalized=name.toLocaleLowerCase();
+      const matches=suggestedPlaces.filter(p=>placeLabel(p).toLocaleLowerCase()===normalized||p.name.toLocaleLowerCase()===normalized);
+      const place=matches.length===1?matches[0]:null;
+      button.disabled=true;cm.textContent="Uploading…";
+      try{
+        const ext=(file.name.split(".").pop()||"bin").toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,5);
+        const path=session.user.id+"/"+Date.now()+"."+ext;
+        const up=await supabase.storage.from("place-images").upload(path,file,{contentType:file.type,upsert:false});
+        if(up.error)throw up.error;
+        const url=supabase.storage.from("place-images").getPublicUrl(path).data.publicUrl;
+        const kind=file.type.startsWith("video/")?"video":"photo";
+        const row={user_id:session.user.id,place_id:place?.id||null,place_name:place?null:name,kind,media_url:url,caption:document.getElementById("caption").value.trim()};
+        let {error}=await supabase.from("moments").insert(row);
+        if(error&&missingPlaceColumn(error)){
+          if(!place)throw new Error("Custom place names are temporarily unavailable. Choose an existing place.");
+          delete row.place_name;({error}=await supabase.from("moments").insert(row));
+        }
+        if(error)throw error;
+        cm.textContent="Moment posted.";location.reload();
+      }catch(error){cm.textContent=error.message||"Could not post the moment.";}
+      finally{button.disabled=false;}
     };
-    const {data:rows,error}=await supabase.from("moments")
-      .select("id,kind,media_url,caption,created_at,user_id,profiles!moments_user_id_fkey(display_name,username,avatar_url,role,verified),places!moments_place_id_fkey(id,name,country,category)")
+    const selectMoments=withNames=>supabase.from("moments")
+      .select("id,kind,media_url,caption,created_at,user_id,"+(withNames?"place_name,":"")+"profiles!moments_user_id_fkey(display_name,username,avatar_url,role,verified),places!moments_place_id_fkey(id,name,country,category)")
       .order("created_at",{ascending:false}).limit(40);
+    let {data:rows,error}=await selectMoments(true);
+    const missingPlaceColumn=e=>e&&(["42703","PGRST204"].includes(e.code)||String(e.message||"").includes("place_name"));
+    if(missingPlaceColumn(error)){const legacy=await selectMoments(false);rows=legacy.data;error=legacy.error;}
     if(error){feed.innerHTML="";msg.textContent=error.message;return}
     if(!rows||!rows.length){feed.innerHTML="";msg.textContent="No moments yet. Be the first to share one.";return}
     const say=(text)=>{msg.textContent=text};

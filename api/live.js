@@ -9,6 +9,7 @@ function configured() { return !!(token() && account()); }
 
 async function cf(path, options = {}) {
   const r = await fetch(CF_API + path, {
+    signal: AbortSignal.timeout(10000),
     method: options.method || "GET",
     headers: {
       Authorization: "Bearer " + token(),
@@ -33,6 +34,7 @@ async function db(path, userToken, options = {}) {
     ...(options.returnRepresentation ? { Prefer: "return=representation" } : {})
   };
   const r = await fetch(cleanUrl("SUPABASE_URL") + "/rest/v1/" + path, {
+    signal: AbortSignal.timeout(10000),
     method: options.method || "GET", headers,
     body: options.body ? JSON.stringify(options.body) : undefined
   });
@@ -134,13 +136,14 @@ export default async function handler(req, res) {
       const body = req.body || {};
       const title = String(body.title || "").trim().slice(0, 140);
       if (title.length < 4) return res.status(400).json({ error: "Add a title of at least 4 characters" });
-      const liveInput = await cf("/accounts/" + account() + "/stream/live_inputs", {
+      let liveInput;
+      try { liveInput = await cf("/accounts/" + account() + "/stream/live_inputs", {
         method: "POST",
         body: {
           meta: { name: "TerraLens: " + title },
           recording: { mode: "off" }
         }
-      });
+      }); } catch (error) { throw new Error("Cloudflare Stream could not create the live input: " + (error.message || "request failed")); }
       const row = {
         host_id: user.id,
         live_input_uid: liveInput.uid,
@@ -164,7 +167,9 @@ export default async function handler(req, res) {
       if (!whipUrl && liveInput.playback && liveInput.playback.hls) {
         whipUrl = liveInput.playback.hls.replace(/\/manifest\/video\.m3u8.*$/, "/webRTC/publish");
       }
-      const created = await db("broadcasts?select=id,live_input_uid,playback_url,status&on_conflict=id", authToken, { method: "POST", body: row, returnRepresentation: true });
+      let created;
+      try { created = await db("broadcasts?select=id,live_input_uid,playback_url,status&on_conflict=id", authToken, { method: "POST", body: row, returnRepresentation: true }); }
+      catch (error) { throw new Error("Could not save the broadcast: " + (error.message || "request failed")); }
       const saved = Array.isArray(created) ? created[0] : created;
       if (!saved || !saved.id) throw new Error("Broadcast was created without a returned ID");
       return res.status(200).json({

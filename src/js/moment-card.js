@@ -40,38 +40,35 @@ function authorOf(moment, session) {
 }
 
 function mediaMarkup(moment) {
-  const mediaUrl = escapeHtml(moment.media_url || "");
-  const label = moment.kind === "video" ? "Short video" : "Photo";
-  const media = moment.kind === "video"
-    ? `<video src="${mediaUrl}" controls playsinline aria-label="Moment video"></video>`
-    : `<img src="${mediaUrl}" alt="${escapeHtml(moment.caption || "World Moment")}" loading="lazy">`;
-  return `<div class="moment-media-v2">
-    ${media}
-    <span class="moment-media-count">${icons.images} 1/1</span>
-    <span class="moment-media-kind">${label}</span>
-  </div>`;
+  const url = escapeHtml(moment.media_url || "");
+  const alt = escapeHtml(moment.caption || "World Moment");
+  const video = moment.kind === "video";
+  const media = video
+    ? '<video src="' + url + '" controls playsinline aria-label="Moment video"></video>'
+    : '<img src="' + url + '" alt="' + alt + '" loading="lazy">';
+  return '<div class="moment-media-v2">' + media + (video ? '<span class="moment-media-kind">Video</span>' : "") + '</div>';
 }
 
 function locationMarkup(moment) {
   const place = moment.places;
-  if (!place || !place.id) return "";
-  const label = [place.name, place.country].filter(Boolean).join(", ");
-  return `<a class="moment-location" href="place/${encodeURIComponent(place.id)}">${icons.pin}<span>${escapeHtml(label)}</span>${icons.arrow}</a>`;
+  if (place && place.id) {
+    const label = [place.name, place.country].filter(Boolean).join(", ");
+    return '<a class="moment-location" href="place/' + encodeURIComponent(place.id) + '">' + icons.pin + '<span>' + escapeHtml(label) + '</span>' + icons.arrow + '</a>';
+  }
+  if (!moment.place_name) return "";
+  return '<span class="moment-location moment-location-text">' + icons.pin + '<span>' + escapeHtml(moment.place_name) + '</span></span>';
 }
-
 export function momentCard(moment, session) {
   const author = authorOf(moment, session);
   const avatar = author.avatar
     ? `<img class="moment-avatar" src="${escapeHtml(imgSize(author.avatar, 120))}" alt="" referrerpolicy="no-referrer">`
     : `<span class="moment-avatar moment-avatar-fallback">${escapeHtml(author.name.charAt(0).toUpperCase())}</span>`;
-  const place = moment.places || {};
-  const supporting = [place.category, place.country].filter(Boolean).join(" · ");
   return `<article class="moment-card-v2" id="moment-${escapeHtml(moment.id)}" data-moment="${escapeHtml(moment.id)}">
     <header class="moment-card-head">
       <div class="moment-author">
-        <span class="moment-avatar-wrap">${avatar}${author.verified ? '<span class="moment-online-dot" title="Verified host"></span>' : ""}</span>
+        <span class="moment-avatar-wrap">${avatar}</span>
         <div class="min-w-0">
-          <p class="moment-author-name">${escapeHtml(author.name)}${author.verified ? `<span class="moment-verified" title="Verified host">${icons.badge}</span>` : ""}</p>
+          <p class="moment-author-name">${escapeHtml(author.name)}${author.verified ? `<span class="moment-verified" title="Verified account" aria-label="Verified account">${icons.badge}</span>` : ""}</p>
           <p class="moment-meta">${escapeHtml(timeAgo(moment.created_at))}<span aria-hidden="true"> · </span>Moments</p>
         </div>
       </div>
@@ -86,7 +83,6 @@ export function momentCard(moment, session) {
     ${mediaMarkup(moment)}
     <div class="moment-card-body">
       ${moment.caption ? `<p class="moment-caption">${escapeHtml(moment.caption)}</p>` : ""}
-      ${supporting ? `<p class="moment-support">${escapeHtml(supporting)}</p>` : ""}
       ${locationMarkup(moment)}
       <div class="moment-rule"></div>
       <div class="moment-actions">

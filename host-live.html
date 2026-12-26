@@ -140,7 +140,14 @@ button:disabled{opacity:.5;cursor:not-allowed}
           }catch(e){out.textContent="Diagnostic failed: "+(e&&e.message||"")}
         };
         let pc=null,stream=null,broadcastId=null;
-        const post=async(action,body={})=>{try{const r=await fetch("/api/live?action="+action,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+session.access_token},body:JSON.stringify(body)});const data=await r.json().catch(()=>({}));return r.ok?data:{error:data.error||"Request failed ("+r.status+")"};}catch(e){return {error:e.message||"Network request failed"};}};
+        const post=async(action,body={})=>{
+          try{
+            const response=await fetch("/api/live?action="+action,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+session.access_token},body:JSON.stringify(body)});
+            const data=await response.json().catch(()=>({}));
+            if(!response.ok)return {error:data.error||(response.status===502?"Live service returned 502. Please try again or check deployment logs.":"Request failed ("+response.status+")")};
+            return data;
+          }catch(error){return {error:error.message||"Network request failed"};}
+        };
         async function loadRequests(){if(!broadcastId)return;const r=await fetch("/api/live?action=requests&id="+encodeURIComponent(broadcastId),{headers:{Authorization:"Bearer "+session.access_token}});const d=await r.json().catch(()=>({}));document.getElementById("req-list").innerHTML=(d.requests||[]).map(x=>`<div class="tl-card p-3 flex items-center justify-between gap-3"><span class="text-sm">${escapeHtml(x.profiles?.display_name||x.profiles?.username||'Viewer')} · ${escapeHtml(x.status)}</span><span class="flex gap-2"><button class="tl-btn tl-btn-ghost !min-h-8" data-rid="${x.id}" data-status="approved">Approve</button><button class="tl-btn tl-btn-ghost !min-h-8" data-rid="${x.id}" data-status="declined">Decline</button></span></div>`).join("")||'<p class="text-sm text-white/45">No requests yet.</p>'}
         document.getElementById("req-list").addEventListener("click",async e=>{const b=e.target.closest("[data-rid]");if(!b)return;await post("decide",{id:b.dataset.rid,status:b.dataset.status});loadRequests();});
         document.getElementById("create").onclick=async()=>{

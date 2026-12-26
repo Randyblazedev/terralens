@@ -243,3 +243,10 @@ article .moment-avatar-fallback{
 .moment-comment-signin a{color:var(--blue)}
 @media(min-width:640px){.moment-card-v2 .moment-media-v2{aspect-ratio:16/10}}
 @media(max-width:520px){.moment-card-head{padding:14px 14px 10px}.moment-card-body{padding:14px}.moment-actions{gap:14px}.moment-share-label{display:none}}
+
+/* Footer columns and single-media Moments */
+.tl-footer .tl-footer-layout{display:grid;grid-template-columns:minmax(0,1.6fr) repeat(3,minmax(0,1fr));align-items:start;gap:32px}
+@media(max-width:900px){.tl-footer .tl-footer-layout{grid-template-columns:repeat(3,minmax(0,1fr))}.tl-footer-layout>div:first-child{grid-column:1/-1}}
+@media(max-width:520px){.tl-footer .tl-footer-layout{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}.tl-footer-layout>div:first-child{grid-column:1/-1}}
+.moment-card-v2 .moment-media-v2 img,.moment-card-v2 .moment-media-v2 video{object-fit:contain}
+.moment-location-text{cursor:default}
