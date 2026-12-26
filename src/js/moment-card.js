@@ -1,5 +1,5 @@
 import { supabase } from "./supabase.js";
-import { escapeHtml, imgSize } from "./app.js?v=20261125fix";
+import { escapeHtml, imgSize, verifiedBadge } from "./app.js?v=20261125fix";
 
 const icons = {
   heart: '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg>',
@@ -35,7 +35,7 @@ function authorOf(moment, session) {
   const avatar = own
     ? (session.user.user_metadata?.picture || session.user.user_metadata?.avatar_url || profile.avatar_url || "")
     : (profile.avatar_url || "");
-  const verified = !!profile.verified || ["verified_host", "business", "admin"].includes(profile.role || "");
+  const verified = !!profile.verified;
   return { name, avatar, verified, own };
 }
 
@@ -66,9 +66,9 @@ export function momentCard(moment, session) {
   return `<article class="moment-card-v2" id="moment-${escapeHtml(moment.id)}" data-moment="${escapeHtml(moment.id)}">
     <header class="moment-card-head">
       <div class="moment-author">
-        <span class="moment-avatar-wrap">${avatar}</span>
+        <span class="moment-avatar-wrap">${avatar}${moment.user_id ? `<span class="moment-online-dot" data-online-user="${escapeHtml(moment.user_id)}" title="Online" role="img" aria-label="Online" hidden></span>` : ""}</span>
         <div class="min-w-0">
-          <p class="moment-author-name">${escapeHtml(author.name)}${author.verified ? `<span class="moment-verified" title="Verified account" aria-label="Verified account">${icons.badge}</span>` : ""}</p>
+          <p class="moment-author-name">${escapeHtml(author.name)}${author.verified ? `<span class="moment-verified">${verifiedBadge(16)}</span>` : ""}</p>
           <p class="moment-meta">${escapeHtml(timeAgo(moment.created_at))}<span aria-hidden="true"> · </span>Moments</p>
         </div>
       </div>

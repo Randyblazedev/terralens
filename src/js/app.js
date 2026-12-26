@@ -2,6 +2,7 @@ import { supabase, getUser, ensureProfile } from "./supabase.js";
 // i18n removed: English only. Admin + username paint directly, no translation pass.
 import { REQUIRE_LOGIN } from "./config.js";
 import { toast } from "./ui.js";
+import { startPresence } from "./presence.js";
 
 export const fallbackPlaces = [
   {id:"seed-1",slug:"mount-cameroon",name:"Mount Cameroon",description:"A volcanic landscape rising above Buea with forest, cloud, and dramatic mountain views.",country:"Cameroon",region:"South-West",city:"Buea",category:"Mountain",cover_url:"https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1600&q=85"},
@@ -982,6 +983,7 @@ export async function initNav() {
   }
   const session = supabase ? (await supabase.auth.getSession()).data.session : null;
   const user = session?.user || null;
+  try { startPresence(supabase,user); } catch { /* Presence is optional. */ }
   document.querySelectorAll("[data-auth-label]").forEach(el => {
     el.textContent = user ? (user.user_metadata?.full_name || "Profile") : "Sign in";
     el.removeAttribute("data-i18n");
