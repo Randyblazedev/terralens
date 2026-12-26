@@ -24,6 +24,16 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="TerraLens">
+<style>
+#msg:not(:empty){padding:.8rem 1rem;border:1px solid #31536a;border-radius:.8rem;background:#10202d;overflow-wrap:anywhere}
+#preview-wrap{position:relative;overflow:hidden;border:1px solid #293b4b;border-radius:1rem;background:#080d14;aspect-ratio:16/9;display:grid;place-items:center}
+#preview-wrap video{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}
+#preview-placeholder{color:#a8b8c9;text-align:center;padding:1rem;z-index:1;pointer-events:none}
+#preview-placeholder[hidden]{display:none}
+button:disabled{opacity:.5;cursor:not-allowed}
+#host-controls{display:flex;flex-wrap:wrap;gap:.65rem;margin-top:1rem}
+@media(max-width:480px){#host-controls>*{flex:1 1 100%;justify-content:center}}
+</style>
 </head>
 <body class="bg-[#06080b] text-white">
   <header class="tl-nav sticky top-0 z-50">
@@ -75,21 +85,21 @@
           <label class="text-sm">Category <select id="cat" class="tl-input"><option value="nature">Nature</option><option value="culture">Culture</option><option value="food">Food</option><option value="beach">Beach</option><option value="city">City</option></select></label>
           <label class="text-sm">Place ID (optional) <input id="place" class="tl-input" placeholder="uuid"></label>
         </div>
-        <button id="create" class="tl-btn tl-btn-primary">Create broadcast</button>
+        <button id="create" type="button" class="tl-btn tl-btn-primary">Create broadcast</button>
       </div>
+      <p id="msg" role="status" aria-live="polite" class="mt-3 text-sm text-sky-300"></p>
       <div id="studio" class="tl-card p-6 mt-5 hidden">
-        <h2 class="text-xl font-bold">Your broadcast</h2>
+        <h2 class="text-xl font-bold">Broadcast studio</h2>
         <div id="perm-notice" class="mt-3 rounded-xl border border-sky-500/30 bg-sky-500/5 p-4">
           <p class="font-bold">Before you go live</p>
           <p class="mt-1 text-sm text-white/60">Press the button and your browser will ask for your camera and microphone. Tap <b>Allow</b>. Nothing is sent until the stream starts.</p>
           <p id="perm-check" class="mt-2 text-xs text-white/45"></p>
           <p class="mt-2 text-xs text-white/45">If you are inside WhatsApp or another app's browser, open this page in Chrome or Safari — in-app browsers block the camera.</p>
         </div>
-        <video id="preview" class="mt-4 w-full rounded-xl bg-black" autoplay muted playsinline style="aspect-ratio:16/9"></video>
-        <div class="mt-4 flex flex-wrap gap-2"><button id="start" class="tl-btn tl-btn-accent">Allow access & start</button><button id="stop" class="tl-btn tl-btn-ghost" disabled>Stop</button><a id="watch" href="#" class="tl-btn tl-btn-ghost">View room</a></div>
+        <div id="preview-wrap" class="mt-4"><span id="preview-placeholder">Camera preview appears here</span><video id="preview" autoplay muted playsinline></video></div>
+        <div id="host-controls"><button id="start" class="tl-btn tl-btn-accent">Allow access & start</button><button id="stop" class="tl-btn tl-btn-ghost" disabled>Stop</button><a id="watch" href="#" class="tl-btn tl-btn-ghost">View room</a></div>
         <div id="requests" class="mt-5"><h3 class="font-bold">Join requests</h3><div id="req-list" class="mt-2 grid gap-2"></div></div>
-        <p id="msg" class="mt-3 text-sm text-sky-300"></p>
-        <button id="diag" class="tl-btn tl-btn-ghost mt-3 !min-h-9">Check Cloudflare</button>
+            <button id="diag" class="tl-btn tl-btn-ghost mt-3 !min-h-9">Check Cloudflare</button>
       </div>
     </div>
   </div></main>
@@ -130,16 +140,21 @@
           }catch(e){out.textContent="Diagnostic failed: "+(e&&e.message||"")}
         };
         let pc=null,stream=null,broadcastId=null;
-        const post=async(action,body={})=>{const r=await fetch("/api/live?action="+action,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+session.access_token},body:JSON.stringify(body)});return r.json().catch(()=>({}))};
+        const post=async(action,body={})=>{try{const r=await fetch("/api/live?action="+action,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+session.access_token},body:JSON.stringify(body)});const data=await r.json().catch(()=>({}));return r.ok?data:{error:data.error||"Request failed ("+r.status+")"};}catch(e){return {error:e.message||"Network request failed"};}};
         async function loadRequests(){if(!broadcastId)return;const r=await fetch("/api/live?action=requests&id="+encodeURIComponent(broadcastId),{headers:{Authorization:"Bearer "+session.access_token}});const d=await r.json().catch(()=>({}));document.getElementById("req-list").innerHTML=(d.requests||[]).map(x=>`<div class="tl-card p-3 flex items-center justify-between gap-3"><span class="text-sm">${escapeHtml(x.profiles?.display_name||x.profiles?.username||'Viewer')} · ${escapeHtml(x.status)}</span><span class="flex gap-2"><button class="tl-btn tl-btn-ghost !min-h-8" data-rid="${x.id}" data-status="approved">Approve</button><button class="tl-btn tl-btn-ghost !min-h-8" data-rid="${x.id}" data-status="declined">Decline</button></span></div>`).join("")||'<p class="text-sm text-white/45">No requests yet.</p>'}
         document.getElementById("req-list").addEventListener("click",async e=>{const b=e.target.closest("[data-rid]");if(!b)return;await post("decide",{id:b.dataset.rid,status:b.dataset.status});loadRequests();});
         document.getElementById("create").onclick=async()=>{
+          const createButton=document.getElementById("create");
+          if(createButton.disabled)return;
+          createButton.disabled=true;
+          let createdReady=false;
+          try {
           msg.textContent="Creating broadcast…";
           const title=document.getElementById("title").value.trim();
           if(title.length<4){msg.textContent="Add a title first.";return}
           const place=document.getElementById("place").value.trim();
           const r=await post("create",{title,summary:document.getElementById("summary").value.trim(),category:document.getElementById("cat").value,place_id:/^[0-9a-f-]{36}$/i.test(place)?place:null});
-          if(r.error){msg.textContent=r.error;return}
+          if(r.error||!r.id){msg.textContent=r.error||"The server did not return a broadcast ID.";return}
           broadcastId=r.id;
           // Derive WHIP publishing URL from the playback manifest when the API
           // did not return webRTC.url (documented Cloudflare URL pattern).
@@ -155,52 +170,65 @@
             }catch(e){msg.textContent="Publish URL lookup failed: "+(e&&e.message||"")}
           }
           if(!window.__whip)return;
+          createdReady=true;
           document.getElementById("studio").classList.remove("hidden");
+          document.getElementById("start").disabled=false;
           document.getElementById("watch").href="watch-live.html?id="+encodeURIComponent(r.id);
           msg.textContent="Broadcast created. Grant camera access, then press Start streaming.";
           loadRequests();setInterval(loadRequests,5000);
+
+          } finally {createButton.disabled=createdReady;}
         };
+        function clearMedia(){
+          if(pc){pc.close();pc=null;}
+          if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}
+          document.getElementById("preview").srcObject=null;
+          document.getElementById("preview-placeholder").hidden=false;
+        }
+        function waitForIce(connection){
+          if(connection.iceGatheringState==="complete")return Promise.resolve();
+          return new Promise(resolve=>{
+            const finish=()=>{clearTimeout(timer);connection.removeEventListener("icegatheringstatechange",check);resolve();};
+            const check=()=>{if(connection.iceGatheringState==="complete")finish();};
+            const timer=setTimeout(finish,6000);
+            connection.addEventListener("icegatheringstatechange",check);check();
+          });
+        }
         document.getElementById("start").onclick=async()=>{
-          const out=document.getElementById("msg"),btn=document.getElementById("start");
-          if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
-            out.textContent="This browser does not support camera streaming. Open TerraLens in Chrome, Edge or Safari and try again.";return
-          }
-          if(!window.isSecureContext){
-            out.textContent="Camera access needs a secure connection. Open https://www.terralensapp.com in your browser and try again.";return
-          }
+          const btn=document.getElementById("start");
+          if(btn.disabled)return;
+          if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){msg.textContent="Camera streaming is unavailable in this browser.";return;}
+          if(!window.isSecureContext){msg.textContent="Open TerraLens over HTTPS to use your camera.";return;}
+          if(!window.__whip||!window.__whip.startsWith("https://")){msg.textContent="Publishing URL is missing. Create a broadcast first.";return;}
           btn.disabled=true;
-          const tries=[{video:{facingMode:"user"},audio:{echoCancellation:true,noiseSuppression:true}},{video:true},{audio:true}];
-          let lastErr=null;
-          for(const constraints of tries){
-            try{ stream=await navigator.mediaDevices.getUserMedia(constraints); break; }
-            catch(err){ lastErr=err; }
+          msg.textContent="Requesting camera and microphone access…";
+          try{
+            stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user"},audio:{echoCancellation:true,noiseSuppression:true}});
+            document.getElementById("preview").srcObject=stream;
+            document.getElementById("preview-placeholder").hidden=true;
+            msg.textContent="Connecting your stream…";
+            pc=new RTCPeerConnection({bundlePolicy:"max-bundle"});
+            stream.getTracks().forEach(t=>pc.addTrack(t,stream));
+            await pc.setLocalDescription(await pc.createOffer());
+            await waitForIce(pc);
+            const response=await fetch(window.__whip,{method:"POST",headers:{"Content-Type":"application/sdp"},body:pc.localDescription.sdp});
+            if(!response.ok)throw new Error("Streaming provider returned "+response.status);
+            await pc.setRemoteDescription({type:"answer",sdp:await response.text()});
+            const started=await post("start",{id:broadcastId});
+            if(started.error)throw new Error(started.error);
+            document.getElementById("stop").disabled=false;
+            msg.textContent="You are live.";
+          }catch(error){
+            clearMedia();btn.disabled=false;
+            msg.textContent=(error.name==="NotAllowedError"?"Camera or microphone access was denied. Check browser permissions.":error.message||"Could not start the broadcast.");
           }
-          btn.disabled=false;
-          if(!stream){
-            out.textContent="Camera error: "+((lastErr&&lastErr.name)||"Unknown")+" — "+((lastErr&&lastErr.message)||"no message from browser");
-            return
-          }
-          document.getElementById("perm-notice").classList.add("hidden");
-          document.getElementById("preview").srcObject=stream;
-          pc=new RTCPeerConnection({bundlePolicy:"max-bundle"});
-          stream.getTracks().forEach(t=>pc.addTrack(t,stream));
-          if(!window.__whip||!/^https:\/\//.test(window.__whip)){
-            msg.textContent="Publishing URL is missing. Recreate the broadcast and check the Cloudflare Stream setup.";return
-          }
-          const offer=await pc.createOffer();await pc.setLocalDescription(offer);
-          const resp=await fetch(window.__whip,{method:"POST",headers:{"Content-Type":"application/sdp"},body:pc.localDescription.sdp});
-          if(!resp.ok){let detail="";try{detail=await resp.text()}catch{};msg.textContent="Streaming provider error "+resp.status+": "+(detail||"no response body").slice(0,400);return}
-          await pc.setRemoteDescription({type:"answer",sdp:await resp.text()});
-          await post("start",{id:broadcastId});
-          document.getElementById("start").disabled=true;document.getElementById("stop").disabled=false;
-          msg.textContent="You are live.";
         };
         document.getElementById("stop").onclick=async()=>{
-          if(pc)pc.close();if(stream)stream.getTracks().forEach(t=>t.stop());
-          document.getElementById("preview").srcObject=null;
-          await post("end",{id:broadcastId});
-          document.getElementById("start").disabled=false;document.getElementById("stop").disabled=true;
-          msg.textContent="Broadcast ended.";
+          clearMedia();
+          const ended=await post("end",{id:broadcastId});
+          document.getElementById("create").disabled=false;
+          document.getElementById("start").disabled=true;document.getElementById("stop").disabled=true;
+          msg.textContent=ended.error?"Camera stopped. Server update failed: "+ended.error:"Broadcast ended.";
         };
       }
     }

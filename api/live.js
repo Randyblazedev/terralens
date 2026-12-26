@@ -29,7 +29,8 @@ async function db(path, userToken, options = {}) {
     // Anonymous visitors have no JWT; Supabase rejects "Bearer " with an empty
     // token. The publishable key authenticates them with the anon role.
     Authorization: "Bearer " + (userToken || key),
-    "Content-Type": "application/json"
+    "Content-Type": "application/json",
+    ...(options.returnRepresentation ? { Prefer: "return=representation" } : {})
   };
   const r = await fetch(cleanUrl("SUPABASE_URL") + "/rest/v1/" + path, {
     method: options.method || "GET", headers,
@@ -163,8 +164,9 @@ export default async function handler(req, res) {
       if (!whipUrl && liveInput.playback && liveInput.playback.hls) {
         whipUrl = liveInput.playback.hls.replace(/\/manifest\/video\.m3u8.*$/, "/webRTC/publish");
       }
-      const created = await db("broadcasts?select=id,live_input_uid,playback_url,status&on_conflict=id", authToken, { method: "POST", body: row });
+      const created = await db("broadcasts?select=id,live_input_uid,playback_url,status&on_conflict=id", authToken, { method: "POST", body: row, returnRepresentation: true });
       const saved = Array.isArray(created) ? created[0] : created;
+      if (!saved || !saved.id) throw new Error("Broadcast was created without a returned ID");
       return res.status(200).json({
         id: saved.id,
         playbackUrl: saved.playback_url,
